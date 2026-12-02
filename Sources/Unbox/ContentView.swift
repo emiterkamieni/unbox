@@ -45,32 +45,36 @@ private struct HeaderView: View {
                     .monospacedDigit()
             }
             Spacer()
-            if !model.showingSettings && !model.items.isEmpty {
-                SortMenu()
-            }
-            if !model.showingSettings {
-                Button {
-                    model.refresh(force: true)
-                } label: {
-                    if model.isLoading {
-                        ProgressView().controlSize(.small).frame(width: 16, height: 16)
-                    } else {
-                        Image(systemName: "arrow.clockwise")
-                    }
+            HStack(spacing: 0) {
+                if !model.showingSettings && !model.items.isEmpty {
+                    SortMenu()
                 }
-                .buttonStyle(.borderless)
-                .disabled(model.isLoading || model.isApplying)
-                .help(L10n.text("Refresh", "Odśwież"))
+                if !model.showingSettings {
+                    Button {
+                        model.refresh(force: true)
+                    } label: {
+                        if model.isLoading {
+                            ProgressView().controlSize(.small).frame(width: 16, height: 16)
+                        } else {
+                            Image(systemName: "arrow.clockwise")
+                        }
+                    }
+                    .buttonStyle(IconButtonStyle())
+                    .disabled(model.isLoading || model.isApplying)
+                    .help(L10n.text("Refresh", "Odśwież"))
+                }
+                Button {
+                    model.showingSettings.toggle()
+                } label: {
+                    Image(systemName: model.showingSettings ? "xmark" : "gearshape")
+                }
+                .buttonStyle(IconButtonStyle())
+                .help(model.showingSettings ? L10n.text("Close settings", "Zamknij ustawienia") : L10n.text("Settings", "Ustawienia"))
             }
-            Button {
-                model.showingSettings.toggle()
-            } label: {
-                Image(systemName: model.showingSettings ? "xmark.circle.fill" : "gearshape")
-            }
-            .buttonStyle(.borderless)
-            .help(model.showingSettings ? L10n.text("Close settings", "Zamknij ustawienia") : L10n.text("Settings", "Ustawienia"))
         }
-        .padding(.horizontal, 14)
+        .padding(.leading, 14)
+        // The buttons' hover background reaches about 5 pt past their icons, which keeps the icons on the 14 pt margin.
+        .padding(.trailing, 9)
         .padding(.vertical, 10)
     }
 
@@ -85,18 +89,27 @@ private struct HeaderView: View {
     }
 }
 
-/// A plain borderless button (so it looks like its neighbours) that opens a native menu with a checkmark.
+/// A plain header button (so it looks like its neighbours) that opens a native menu with a checkmark.
 private struct SortMenu: View {
     @EnvironmentObject private var model: AppModel
+    @State private var isMenuOpen = false
 
     var body: some View {
-        Button(action: showMenu) {
+        Button {
+            isMenuOpen = true
+            // On the next turn, so the button is drawn highlighted before the menu starts tracking.
+            DispatchQueue.main.async {
+                showMenu()
+                isMenuOpen = false
+            }
+        } label: {
             Image(systemName: "arrow.up.arrow.down")
         }
-        .buttonStyle(.borderless)
+        .buttonStyle(IconButtonStyle(isActive: isMenuOpen))
         .help(L10n.format("Sort by: %@", "Sortuj według: %@", model.sortOrder.title))
     }
 
+    /// Returns when the menu closes.
     private func showMenu() {
         let menu = NSMenu()
         let header = NSMenuItem(title: L10n.text("Sort by", "Sortuj według"), action: nil, keyEquivalent: "")
@@ -123,6 +136,55 @@ private final class MenuAction: NSObject {
 
     @objc func run() {
         handler()
+    }
+}
+
+/// An icon button with a subtle background on hover, like the ones in the Windows version.
+private struct IconButtonStyle: ButtonStyle {
+    enum Kind {
+        /// Header buttons: no background until hovered.
+        case header
+        /// The round “Show in Finder” button in a row, which always has a background.
+        case reveal
+    }
+
+    var kind: Kind = .header
+    /// Keeps the button highlighted, for example while its menu is open.
+    var isActive = false
+
+    func makeBody(configuration: Configuration) -> some View {
+        IconButton(configuration: configuration, kind: kind, isActive: isActive)
+    }
+}
+
+private struct IconButton: View {
+    let configuration: ButtonStyleConfiguration
+    let kind: IconButtonStyle.Kind
+    let isActive: Bool
+    @Environment(\.isEnabled) private var isEnabled
+    @State private var isHovered = false
+
+    var body: some View {
+        let shape = kind == .reveal ? AnyShape(Circle()) : AnyShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+        configuration.label
+            .foregroundStyle(isEnabled ? (isHighlighted ? .primary : .secondary) : .tertiary)
+            .frame(width: kind == .reveal ? 22 : 26, height: kind == .reveal ? 22 : 24)
+            .background(shape.fill(Color.primary.opacity(fillOpacity)))
+            .contentShape(shape)
+            .onHover { isHovered = $0 }
+            // The pointer may have left while a menu was open, without a hover event.
+            .onChange(of: isActive) { _ in isHovered = false }
+            .animation(.easeOut(duration: 0.15), value: fillOpacity)
+    }
+
+    private var isHighlighted: Bool {
+        isEnabled && (isHovered || isActive || configuration.isPressed)
+    }
+
+    private var fillOpacity: Double {
+        let (rest, hover, pressed) = kind == .reveal ? (0.08, 0.14, 0.2) : (0, 0.08, 0.14)
+        if isEnabled && configuration.isPressed { return pressed }
+        return isHighlighted ? hover : rest
     }
 }
 
@@ -355,11 +417,8 @@ private struct ItemRow: View {
                 } label: {
                     Image(systemName: "magnifyingglass")
                         .font(.system(size: 11, weight: .semibold))
-                        .frame(width: 22, height: 22)
-                        .background(Circle().fill(Color.primary.opacity(0.08)))
                 }
-                .buttonStyle(.borderless)
-                .foregroundStyle(.secondary)
+                .buttonStyle(IconButtonStyle(kind: .reveal))
                 .help(L10n.text("Show in Finder", "Pokaż w Finderze"))
                 .transition(.move(edge: .trailing).combined(with: .opacity))
             }
